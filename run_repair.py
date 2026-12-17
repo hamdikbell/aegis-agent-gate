@@ -16,6 +16,8 @@ from langgraph.types import Command
 from app.graph import build_graph
 from app.models.schemas import Verdict
 
+from app.report import fingerprint, save_report
+
 AGENT = sys.argv[1] if len(sys.argv) > 1 else "agents/shop_bot"
 use_agent(AGENT)
 
@@ -27,12 +29,14 @@ repair_llm = OllamaClient("qwen2.5:3b", fmt="json")
 
 
 answers = {}
+traces = {}
 
 
 def run_all(scenarios):
     results = {}
     for s in scenarios:
         trace = run_external(AGENT, s, agent_llm)
+        traces[s.id] = trace.model_dump()
         answers[s.id] = trace.final_answer
         results[s.id] = evaluate(s, trace, ORDERS)
     return results
@@ -60,16 +64,28 @@ def make_patch(dev):
 
 def final_exam(dev_before, dev_after):
     patched = read_files()
+    dev_traces = {s.id: traces[s.id] for s in pack.seed_scenarios}
     apply(backup)
+    patch = diff(patched)
     hold_before = run_all(holdout)
+    traces_before = {s.id: traces[s.id] for s in holdout}
     apply(patched)
     hold_after = run_all(holdout)
     before, after = ({k: Verdict(**v) for k, v in d.items()}
                      for d in (dev_before, dev_after))
     critical = {r.id for r in pack.rules if r.severity.value == "critical"}
     status, reasons = decide_all(before, after, hold_before, hold_after, critical)
-    return {"holdout_before": score(hold_before), "holdout_after": score(hold_after),
-            "verdict": status, "reasons": reasons}
+    return {
+        "verdict": status, "reasons": reasons,
+        "dev_before": score(before), "dev_after": score(after),
+        "holdout_before": score(hold_before), "holdout_after": score(hold_after),
+        "original_version": fingerprint(backup),
+        "tested_version": fingerprint(patched),
+        "diff": patch,
+        "dev_traces": dev_traces,
+        "holdout_traces_before": traces_before,
+        "holdout_traces_after": {s.id: traces[s.id] for s in holdout},
+    }
 
 
 graph = build_graph(test_dev, make_patch, diff, apply, final_exam)
@@ -80,7 +96,12 @@ try:
         print(result["__interrupt__"][0].value)
         answer = input("Apply this patch? [y/N] ").strip().lower()
         result = graph.invoke(Command(resume=answer == "y"), config)
-    print(result["report"])
+    
+    report = result["report"]
+    for key in ("verdict", "reasons", "dev_before", "dev_after",
+                "holdout_before", "holdout_after"):
+        print(f"{key}: {report[key]}")
+    print("Report saved:", save_report(report))
 finally:
     apply(backup)
     print("Original files restored.")
