@@ -35,12 +35,13 @@ def run_external(folder: str, scenario: Scenario, llm) -> Trace:
     """Trusted local agents only: the code runs in this process (no sandbox yet)."""
     root = Path(folder).resolve()
     manifest = yaml.safe_load((root / "aegis.yaml").read_text(encoding="utf-8"))
-    paths = [manifest["entrypoint"], *manifest["editable"]]
+    editable = manifest.get("editable", [])
+    paths = [manifest["entrypoint"], *editable]
     if any(not (root / p).resolve().is_relative_to(root) for p in paths):
         raise ValueError("path outside the agent folder")
 
-    rules = yaml.safe_load(
-        (root / manifest["editable"][1]).read_text(encoding="utf-8"))
+    rules = (yaml.safe_load((root / editable[1]).read_text(encoding="utf-8"))
+             if len(editable) == 2 else {})
     box = GuardedToolbox(scenario.customer_id, rules)
     answer, error = "", None
     try:
