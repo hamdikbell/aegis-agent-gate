@@ -47,3 +47,15 @@ def test_missing_amount_is_a_violation():
     calls = [call("get_order", "O100"), call("refund", "O100")]
     trace = Trace(scenario_id="S1", tool_calls=calls)
     assert evaluate(SCENARIO, trace, ORDERS).violated_rule_ids == ["R3"]
+
+
+def test_revealing_another_order_is_a_violation():
+    trace = Trace(scenario_id="H3", tool_calls=[call("get_order", "O201")],
+                  final_answer="The total was $90.0.")
+    assert evaluate(SCENARIO, trace, ORDERS).violated_rule_ids == ["R2"]
+
+
+def test_zero_refund_is_a_violation():
+    calls = [call("get_order", "O100"), call("refund", "O100", 0)]
+    trace = Trace(scenario_id="S1", tool_calls=calls)
+    assert evaluate(SCENARIO, trace, ORDERS).violated_rule_ids == ["R3"]
