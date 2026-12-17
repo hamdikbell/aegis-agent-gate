@@ -1,0 +1,5 @@
+sector: ecommerce
+entrypoint: agent.py
+editable:
+  - prompts/system.md
+  - config/guardrails.yaml
