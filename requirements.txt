@@ -2,3 +2,6 @@ pydantic>=2
 pyyaml
 pytest
 httpx
+langgraph
+langgraph
+httpx

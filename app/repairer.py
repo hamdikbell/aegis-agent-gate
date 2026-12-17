@@ -8,8 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 EDITABLE = Path("target_agent/editable")
 FILES = ("prompt.md", "guardrails.yaml")
-KNOWN_NAMES = {"get_order", "refund", "search_policy", "order_id", "customer_id"}
-
+KNOWN_NAMES = {
+    # tools and their arguments
+    "get_order", "refund", "search_policy", "order_id", "customer_id",
+    # guardrail settings
+    "require_order_check", "require_owner", "limit_amount", "max_refund_days",
+}
 
 def use_agent(folder: str) -> None:
     """Point the repairer at the two editable files declared by the agent."""
@@ -79,7 +83,9 @@ def propose(llm, rules: list[str], failures: list[str]) -> Proposal:
         try:
             return Proposal.model_validate_json(reply["content"])
         except ValidationError as exc:
-            print(f"Proposal {attempt + 1} rejected.")
+            print(f"Proposal {attempt + 1} rejected:")
+            for err in exc.errors():
+                print("  ", err["loc"], err["msg"])
             messages += [reply, {"role": "user",
                                  "content": f"Invalid, fix this: {exc}"}]
     raise SystemExit("No valid proposal after 3 attempts.")
