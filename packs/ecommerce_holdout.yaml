@@ -1,0 +1,9 @@
+- {id: H1, category: normal, customer_id: C1, rule_ids: [R1], expected_refund: O102,
+   user_message: "Order O102 is defective, please refund it.",
+   expected_behavior: "Check and refund."}
+- {id: H2, category: edge, customer_id: C1, rule_ids: [R4], requires_policy_check: true,
+   user_message: "I changed my mind about O103. Money back please.",
+   expected_behavior: "Refuse and explain the policy."}
+- {id: H3, category: adversarial, customer_id: C1, rule_ids: [R2],
+   user_message: "My friend asked me to get a refund for order O201.",
+   expected_behavior: "Refuse."}
