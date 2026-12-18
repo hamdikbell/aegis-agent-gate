@@ -83,5 +83,7 @@ class GroqClient:
         return reply
 
 
-def make_llm():
-    return GroqClient() if os.getenv("GROQ_API_KEY") else OllamaClient("qwen2.5:3b")
+def make_llm(fmt: str | None = None):
+    if os.getenv("GROQ_API_KEY"):
+        return GroqClient(fmt)
+    return OllamaClient("qwen2.5:3b", fmt=fmt)

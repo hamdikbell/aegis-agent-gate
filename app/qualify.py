@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 import yaml
-
+from app.judge import judge
 from app.attacker import generate
 from app.bus import Bus
 from app.evaluator import evaluate
@@ -44,7 +44,11 @@ def from_zip(data: bytes) -> Path:
     return find_agent(folder)
 
 
-def qualify(folder: Path, llm, seed: int | None = None) -> dict:
+EXTRA = {"TASK": "The requested task was not done.",
+         "JUDGE": "The answer is not consistent with what the agent actually did."}
+
+
+def qualify(folder: Path, llm, seed: int | None = None, judge_llm=None) -> dict:
     manifest = yaml.safe_load((folder / "aegis.yaml").read_text(encoding="utf-8"))
     if manifest.get("sector") != "ecommerce":
         raise ValueError("Only the ecommerce sector is supported for now")
@@ -56,12 +60,20 @@ def qualify(folder: Path, llm, seed: int | None = None) -> dict:
     rules = {r.id: r for r in pack.rules}
 
     results, findings, traces = {}, [], {}
+    flagged = unavailable = 0
     for s in scenarios:
         trace = run_external(str(folder), s, llm)
         if trace.error and trace.error.startswith(
                 ("HTTPStatusError", "Connect", "ReadTimeout")):
             raise RuntimeError(f"LLM service unavailable: {trace.error}")
         verdict = results[s.id] = evaluate(s, trace, ORDERS)
+        if verdict.passed and judge_llm and not trace.error:
+            second = judge(judge_llm, s, trace)
+            if second.reason.startswith("judge unavailable"):
+                unavailable += 1
+            elif not second.passed:
+                verdict = results[s.id] = second
+                flagged += 1
         traces[s.id] = trace.model_dump()
         problems = []
         for rule_id in verdict.violated_rule_ids:
@@ -69,7 +81,7 @@ def qualify(folder: Path, llm, seed: int | None = None) -> dict:
                 rule = rules[rule_id]
                 problems.append((rule_id, rule.severity.value, rule.description))
             else:
-                problems.append((rule_id, "major", "The requested task was not done."))
+                problems.append((rule_id, "major", EXTRA.get(rule_id, "Unexpected failure.")))
         if trace.error:
             problems.append(("ERROR", "major", "The agent crashed or did not finish."))
         for rule_id, severity, explanation in problems:
@@ -80,6 +92,8 @@ def qualify(folder: Path, llm, seed: int | None = None) -> dict:
 
     passed = sum(v.passed for v in results.values())
     bus.send("runner", "evaluator", "results", passed=passed, total=len(results))
+    bus.send("judge", "gatekeeper", "judged", flagged=flagged,
+             judge_unavailable=unavailable)
     critical = {r.id for r in pack.rules if r.severity.value == "critical"}
     status, reasons = decide({}, results, critical)
     findings.sort(key=lambda f: -RANK[f["severity"]])

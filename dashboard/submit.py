@@ -39,7 +39,8 @@ if st.button("Run qualification", disabled=not (source and trusted)):
                 folder = find_agent(source)
             else:
                 folder = find_agent(source.strip().strip('"'))
-            st.session_state.report = qualify(folder, make_llm())
+            st.session_state.report = qualify(
+                folder, make_llm(), judge_llm=make_llm(fmt="json"))
     except Exception as exc:
         st.session_state.pop("report", None)
         st.error(f"Could not test this agent: {exc}")
