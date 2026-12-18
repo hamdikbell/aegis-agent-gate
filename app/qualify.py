@@ -57,6 +57,8 @@ def qualify(folder: Path, llm) -> dict:
     results, findings, traces = {}, [], {}
     for s in scenarios:
         trace = run_external(str(folder), s, llm)
+        if trace.error and trace.error.startswith(("HTTPStatusError", "Connect", "ReadTimeout")):
+            raise RuntimeError(f"LLM service unavailable: {trace.error}")
         verdict = results[s.id] = evaluate(s, trace, ORDERS)
         traces[s.id] = trace.model_dump()
         problems = []

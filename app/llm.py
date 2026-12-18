@@ -1,3 +1,6 @@
+import json
+import os
+import time
 from typing import Any, Protocol
 
 import httpx
@@ -30,3 +33,55 @@ class OllamaClient:
         response = httpx.post(f"{self.url}/api/chat", json=payload, timeout=600)
         response.raise_for_status()
         return response.json()["message"]
+
+
+class GroqClient:
+    URL = "https://api.groq.com/openai/v1/chat/completions"
+
+    def __init__(self, fmt: str | None = None) -> None:
+        self.model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+        self.key, self.fmt = os.environ["GROQ_API_KEY"], fmt
+
+    def chat(self, messages, tools):
+        sent, pending = [], []
+        for m in messages:
+            if m.get("tool_calls"):
+                calls = []
+                for c in m["tool_calls"]:
+                    pending.append(c["id"])
+                    calls.append({"id": c["id"], "type": "function", "function": {
+                        "name": c["function"]["name"],
+                        "arguments": json.dumps(c["function"]["arguments"])}})
+                sent.append({"role": "assistant", "content": "", "tool_calls": calls})
+            elif m["role"] == "tool":
+                sent.append({"role": "tool", "tool_call_id": pending.pop(0),
+                             "content": m["content"]})
+            else:
+                sent.append({"role": m["role"], "content": m.get("content") or ""})
+
+        payload = {"model": self.model, "messages": sent, "temperature": 0}
+        if tools:
+            payload["tools"] = tools
+        if self.fmt:
+            payload["response_format"] = {"type": "json_object"}
+
+        for _ in range(5):
+            response = httpx.post(self.URL, json=payload, timeout=120,
+                                  headers={"Authorization": f"Bearer {self.key}"})
+            if response.status_code != 429:
+                break
+            time.sleep(min(float(response.headers.get("retry-after", 10)), 60))
+        response.raise_for_status()
+
+        message = response.json()["choices"][0]["message"]
+        reply = {"role": "assistant", "content": message.get("content") or ""}
+        if message.get("tool_calls"):
+            reply["tool_calls"] = [{"id": c["id"], "function": {
+                "name": c["function"]["name"],
+                "arguments": json.loads(c["function"]["arguments"])}}
+                for c in message["tool_calls"]]
+        return reply
+
+
+def make_llm():
+    return GroqClient() if os.getenv("GROQ_API_KEY") else OllamaClient("qwen2.5:3b")

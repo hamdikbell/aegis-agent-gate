@@ -1,8 +1,7 @@
 pydantic>=2
 pyyaml
+httpx
+langgraph
+streamlit
 pytest
-httpx
-langgraph
-langgraph
-httpx
-nstreamlit
+python-dotenv
