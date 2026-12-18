@@ -56,3 +56,8 @@ if report:
             st.write("What happened:", f["detail"])
     st.download_button("Download report", json.dumps(report, indent=2),
                        "aegis-report.json")
+
+    with st.expander("Messages between agents"):
+        for m in report.get("bus", []):
+            st.write(f"`{m['sender']}` → `{m['recipient']}`: {m['kind']}")
+            st.json(m["payload"])

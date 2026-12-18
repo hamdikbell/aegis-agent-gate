@@ -46,9 +46,20 @@ groups = {"Known cases, after repair": "dev_traces",
 group = st.radio("Traces", list(groups), horizontal=True)
 for sid, trace in report[groups[group]].items():
     with st.expander(sid):
+        question = report.get("holdout_cases", {}).get(sid)
+        if question:
+            st.write("Customer message:", question)
         for call in trace["tool_calls"]:
             label = "Blocked" if call["blocked"] else "Executed"
             st.write(f"{label}: `{call['name']}` {call['arguments']}")
         st.write("Answer:", trace["final_answer"] or "(none)")
         if trace["error"]:
             st.warning(trace["error"])
+
+st.subheader("Messages between agents")
+messages = report.get("bus", [])
+if not messages:
+    st.caption("This older recording has no message log.")
+for m in messages:
+    st.write(f"`{m['sender']}` → `{m['recipient']}`: {m['kind']}")
+    st.json(m["payload"])

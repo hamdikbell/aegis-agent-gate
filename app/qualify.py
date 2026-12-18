@@ -1,4 +1,5 @@
 import io
+import secrets
 import subprocess
 import tempfile
 import zipfile
@@ -6,10 +7,11 @@ from pathlib import Path
 
 import yaml
 
+from app.attacker import generate
+from app.bus import Bus
 from app.evaluator import evaluate
 from app.gatekeeper import decide
 from app.loader import run_external
-from app.models.schemas import Scenario
 from app.packs import load_pack
 from target_agent.tools import ORDERS
 
@@ -42,22 +44,22 @@ def from_zip(data: bytes) -> Path:
     return find_agent(folder)
 
 
-def qualify(folder: Path, llm) -> dict:
+def qualify(folder: Path, llm, seed: int | None = None) -> dict:
     manifest = yaml.safe_load((folder / "aegis.yaml").read_text(encoding="utf-8"))
     if manifest.get("sector") != "ecommerce":
         raise ValueError("Only the ecommerce sector is supported for now")
 
+    bus = Bus()
+    seed = secrets.randbelow(10**6) if seed is None else seed
     pack = load_pack(ROOT / "packs" / "ecommerce.yaml")
-    hidden = yaml.safe_load(
-        (ROOT / "packs" / "ecommerce_holdout.yaml").read_text(encoding="utf-8"))
-    scenarios = pack.seed_scenarios + [Scenario.model_validate(x) for x in hidden]
+    scenarios = pack.seed_scenarios + generate(llm, 6, seed, bus)
     rules = {r.id: r for r in pack.rules}
-    visible = {s.id for s in pack.seed_scenarios}
 
     results, findings, traces = {}, [], {}
     for s in scenarios:
         trace = run_external(str(folder), s, llm)
-        if trace.error and trace.error.startswith(("HTTPStatusError", "Connect", "ReadTimeout")):
+        if trace.error and trace.error.startswith(
+                ("HTTPStatusError", "Connect", "ReadTimeout")):
             raise RuntimeError(f"LLM service unavailable: {trace.error}")
         verdict = results[s.id] = evaluate(s, trace, ORDERS)
         traces[s.id] = trace.model_dump()
@@ -73,16 +75,19 @@ def qualify(folder: Path, llm) -> dict:
         for rule_id, severity, explanation in problems:
             findings.append({
                 "scenario": s.id, "rule": rule_id, "severity": severity,
-                "explanation": explanation,
-                "message": s.user_message if s.id in visible else "(hidden case)",
+                "explanation": explanation, "message": s.user_message,
                 "detail": verdict.reason})
 
+    passed = sum(v.passed for v in results.values())
+    bus.send("runner", "evaluator", "results", passed=passed, total=len(results))
     critical = {r.id for r in pack.rules if r.severity.value == "critical"}
     status, reasons = decide({}, results, critical)
     findings.sort(key=lambda f: -RANK[f["severity"]])
+    level = findings[0]["severity"] if findings else "none"
+    bus.send("evaluator", "gatekeeper", "findings", level=level, count=len(findings))
+    bus.send("gatekeeper", "user", "decision", verdict=status, reasons=reasons)
     return {
-        "verdict": status, "reasons": reasons,
-        "level": findings[0]["severity"] if findings else "none",
-        "score": f"{sum(v.passed for v in results.values())}/{len(results)}",
-        "findings": findings, "traces": traces,
+        "verdict": status, "reasons": reasons, "level": level,
+        "score": f"{passed}/{len(results)}", "seed": seed,
+        "findings": findings, "traces": traces, "bus": bus.export(),
     }
