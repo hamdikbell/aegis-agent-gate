@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from pydantic import BaseModel, Field
 
@@ -17,6 +17,12 @@ class Bus:
 
     def __init__(self) -> None:
         self.log: list[Message] = []
+        self.on_step: Callable[[str], None] | None = None
+
+    def step(self, name: str) -> None:
+        """Announce which stage is running now (display only, no effect on results)."""
+        if self.on_step:
+            self.on_step(name)
 
     def send(self, sender: str, recipient: str, kind: str, **payload: Any) -> Message:
         message = Message(sender=sender, recipient=recipient, kind=kind, payload=payload)

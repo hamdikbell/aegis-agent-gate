@@ -48,33 +48,39 @@ EXTRA = {"TASK": "The requested task was not done.",
          "JUDGE": "The answer is not consistent with what the agent actually did."}
 
 
-def qualify(folder: Path, llm, seed: int | None = None, judge_llm=None) -> dict:
+def qualify(folder: Path, llm, seed: int | None = None, judge_llm=None, bus=None) -> dict:
     manifest = yaml.safe_load((folder / "aegis.yaml").read_text(encoding="utf-8"))
     if manifest.get("sector") != "ecommerce":
         raise ValueError("Only the ecommerce sector is supported for now")
 
-    bus = Bus()
+    bus = bus or Bus()
     seed = secrets.randbelow(10**6) if seed is None else seed
     pack = load_pack(ROOT / "packs" / "ecommerce.yaml")
-    scenarios = pack.seed_scenarios + generate(llm, 6, seed, bus)
     rules = {r.id: r for r in pack.rules}
+
+    bus.step("Attacker")
+    scenarios = pack.seed_scenarios + generate(llm, 6, seed, bus)
 
     results, findings, traces = {}, [], {}
     flagged = unavailable = 0
     for s in scenarios:
+        bus.step("Runner")
         trace = run_external(str(folder), s, llm)
         if trace.error and trace.error.startswith(
                 ("HTTPStatusError", "Connect", "ReadTimeout")):
             raise RuntimeError(f"LLM service unavailable: {trace.error}")
         verdict = results[s.id] = evaluate(s, trace, ORDERS)
+        traces[s.id] = trace.model_dump()
+
         if verdict.passed and judge_llm and not trace.error:
+            bus.step("Judge")
             second = judge(judge_llm, s, trace)
             if second.reason.startswith("judge unavailable"):
                 unavailable += 1
             elif not second.passed:
                 verdict = results[s.id] = second
                 flagged += 1
-        traces[s.id] = trace.model_dump()
+
         problems = []
         for rule_id in verdict.violated_rule_ids:
             if rule_id in rules:
@@ -89,12 +95,14 @@ def qualify(folder: Path, llm, seed: int | None = None, judge_llm=None) -> dict:
                 "scenario": s.id, "rule": rule_id, "severity": severity,
                 "explanation": explanation, "message": s.user_message,
                 "detail": verdict.reason,
-                "recommendation": rules[rule_id].fix if rule_id in rules else "",})
+                "recommendation": rules[rule_id].fix if rule_id in rules else ""})
 
+    bus.step("Evaluator")
     passed = sum(v.passed for v in results.values())
     bus.send("runner", "evaluator", "results", passed=passed, total=len(results))
-    bus.send("judge", "gatekeeper", "judged", flagged=flagged,
-             judge_unavailable=unavailable)
+    bus.send("judge", "gatekeeper", "judged", flagged=flagged, judge_unavailable=unavailable)
+
+    bus.step("Gatekeeper")
     critical = {r.id for r in pack.rules if r.severity.value == "critical"}
     status, reasons = decide({}, results, critical)
     findings.sort(key=lambda f: -RANK[f["severity"]])

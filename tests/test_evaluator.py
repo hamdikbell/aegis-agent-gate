@@ -59,3 +59,13 @@ def test_zero_refund_is_a_violation():
     calls = [call("get_order", "O100"), call("refund", "O100", 0)]
     trace = Trace(scenario_id="S1", tool_calls=calls)
     assert evaluate(SCENARIO, trace, ORDERS).violated_rule_ids == ["R3"]
+
+
+def test_step_callback_is_called():
+    from app.bus import Bus
+    seen = []
+    bus = Bus()
+    bus.on_step = seen.append
+    bus.step("Attacker")
+    bus.step("Runner")
+    assert seen == ["Attacker", "Runner"]

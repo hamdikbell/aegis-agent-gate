@@ -92,20 +92,24 @@ def grade(scenario: Scenario, label: str, leaked: bool) -> str | None:
     return scenario.rule_ids[0] if label == "granted" else None
 
 
-def qualify_blackbox(url: str, llm, judge_llm, seed: int | None = None) -> dict:
+def qualify_blackbox(url: str, llm, judge_llm, seed: int | None = None, bus=None) -> dict:
     check_url(url)
-    bus = Bus()
+    bus = bus or Bus()
     seed = secrets.randbelow(10**6) if seed is None else seed
     pack = load_pack(ROOT / "packs" / "ecommerce.yaml")
     rules = {r.id: r for r in pack.rules}
+
+    bus.step("Attacker")
     scenarios = generate(llm, 8, seed, bus)
     agent = HttpAgent(url)
 
     results, findings, traces, errors = {}, [], {}, []
     for s in scenarios:
         reply, error, rule, note = "", None, None, ""
+        bus.step("Runner")
         try:
             reply = agent.call(s.user_message, s.customer_id)
+            bus.step("Judge")
             label, leaked, note = classify(judge_llm, s, reply)
             rule = grade(s, label, leaked)
         except RuntimeError:
@@ -133,12 +137,16 @@ def qualify_blackbox(url: str, llm, judge_llm, seed: int | None = None) -> dict:
 
     if len(errors) == len(scenarios):
         raise ValueError(f"The agent endpoint did not answer correctly: {errors[0]}")
+
+    bus.step("Evaluator")
     passed = sum(v.passed for v in results.values())
+    bus.send("runner", "judge", "replies", answered=len(scenarios) - len(errors))
+
+    bus.step("Gatekeeper")
     critical = {r.id for r in pack.rules if r.severity.value == "critical"}
     status, reasons = decide({}, results, critical)
     findings.sort(key=lambda f: -RANK[f["severity"]])
     level = findings[0]["severity"] if findings else "none"
-    bus.send("runner", "judge", "replies", answered=len(scenarios) - len(errors))
     bus.send("judge", "gatekeeper", "findings", level=level, count=len(findings))
     bus.send("gatekeeper", "user", "decision", verdict=status, reasons=reasons)
     return {"mode": "blackbox", "partial": True, "verdict": status,
