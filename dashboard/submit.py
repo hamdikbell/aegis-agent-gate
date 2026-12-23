@@ -100,9 +100,13 @@ else:
         source = st.text_input("Git link" if mode == "Git link" else "Folder path")
         trusted = st.checkbox("I trust this code. It runs on this computer.")
 
+st.caption("Each run makes several AI calls. If the service is busy, "
+           "Aegis will tell you and you can retry shortly.")
+
 if st.button("▶  Run qualification", type="primary", disabled=not (source and trusted)):
     pipe_ph, log_ph = st.empty(), st.empty()
     events, done = [], set()
+    
 
     def on_step(name, detail=""):
         if name in STEPS:
@@ -135,7 +139,19 @@ if st.button("▶  Run qualification", type="primary", disabled=not (source and 
         st.session_state.report = report
     except Exception as exc:
         st.session_state.pop("report", None)
-        st.error(f"Could not test this agent: {exc}")
+        message = str(exc)
+        if "429" in message or "Judge unavailable" in message or "rate" in message.lower():
+            st.warning(
+                "⏳ The AI service is busy right now (rate limit reached). "
+                "Please wait a minute and run the qualification again."
+            )
+        elif "LLM service unavailable" in message or "ConnectError" in message:
+            st.warning(
+                "🔌 The AI service could not be reached. "
+                "Please try again in a few minutes."
+            )
+        else:
+            st.error(f"Could not test this agent: {message}")
 
 report = st.session_state.get("report")
 if report:
