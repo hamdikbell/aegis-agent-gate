@@ -1,8 +1,11 @@
-# Aegis
+<h1 align="center">🛡️ Aegis</h1>
 
-**Aegis is a deployment gate for AI agents.** Give it an agent, and it attacks the agent with realistic abuse cases, grades what the agent actually did, proposes a repair that a human approves, and checks the result on cases the repairer never saw. It returns **APPROVED** or **BLOCKED**, with the reason and a recommendation for every fault.
+<p align="center"><b>Deployment gate for AI agents.</b><br>
+Give it an agent. It attacks, grades, repairs under human approval, and returns APPROVED or BLOCKED.</p>
 
 ## Why it matters
+
+
 
 A customer-support agent that can issue refunds is a financial risk. One fake manager message can refund another customer's order. Aegis finds these failures before the agent reaches customers, and shows exactly why it should or should not be deployed.
 
