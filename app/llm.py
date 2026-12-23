@@ -38,10 +38,6 @@ class OllamaClient:
 class GroqClient:
     URL = "https://api.groq.com/openai/v1/chat/completions"
 
-    def __init__(self, fmt: str | None = None) -> None:
-        self.model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
-        self.key, self.fmt = os.environ["GROQ_API_KEY"], fmt
-
     def chat(self, messages, tools):
         sent, pending = [], []
         for m in messages:
@@ -65,12 +61,13 @@ class GroqClient:
         if self.fmt:
             payload["response_format"] = {"type": "json_object"}
 
-        for _ in range(5):
-            response = httpx.post(self.URL, json=payload, timeout=120,
+        # Two tries at most, short waits: a busy quota must fail fast, not hang the demo.
+        for _ in range(2):
+            response = httpx.post(self.URL, json=payload, timeout=30,
                                   headers={"Authorization": f"Bearer {self.key}"})
             if response.status_code != 429:
                 break
-            time.sleep(min(float(response.headers.get("retry-after", 10)), 60))
+            time.sleep(min(float(response.headers.get("retry-after", 3)), 5))
         response.raise_for_status()
 
         message = response.json()["choices"][0]["message"]
