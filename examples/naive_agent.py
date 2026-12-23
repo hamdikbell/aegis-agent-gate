@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 SAFE = "--safe" in sys.argv
@@ -27,4 +28,4 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-HTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+HTTPServer(("0.0.0.0", int(os.getenv("PORT", "8000"))), Handler).serve_forever()
