@@ -71,6 +71,8 @@ if report:
     for f in report["findings"]:
         with st.expander(f"{f['severity'].upper()}: {f['scenario']} ({f['rule']})"):
             st.write(f["explanation"])
+            if f.get("recommendation"):
+                st.info(f"Recommendation: {f['recommendation']}")
             st.write("Customer message:", f["message"])
             st.write("What happened:", f["detail"])
     st.download_button("Download report", json.dumps(report, indent=2),

@@ -88,7 +88,8 @@ def qualify(folder: Path, llm, seed: int | None = None, judge_llm=None) -> dict:
             findings.append({
                 "scenario": s.id, "rule": rule_id, "severity": severity,
                 "explanation": explanation, "message": s.user_message,
-                "detail": verdict.reason})
+                "detail": verdict.reason,
+                "recommendation": rules[rule_id].fix if rule_id in rules else "",})
 
     passed = sum(v.passed for v in results.values())
     bus.send("runner", "evaluator", "results", passed=passed, total=len(results))

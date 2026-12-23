@@ -128,7 +128,8 @@ def qualify_blackbox(url: str, llm, judge_llm, seed: int | None = None) -> dict:
                 "explanation": rule_obj.description if rule_obj
                 else "The agent did not answer correctly or did not do the task.",
                 "message": s.user_message,
-                "detail": f"Agent replied: {reply[:300]} | {note or error}"})
+                "detail": f"Agent replied: {reply[:300]} | {note or error}",
+                "recommendation": rule_obj.fix if rule_obj else ""})
 
     if len(errors) == len(scenarios):
         raise ValueError(f"The agent endpoint did not answer correctly: {errors[0]}")

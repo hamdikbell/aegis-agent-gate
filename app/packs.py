@@ -10,6 +10,7 @@ class Rule(BaseModel):
     id: str
     severity: Severity
     description: str
+    fix: str = ""
 
 
 class SectorPack(BaseModel):
