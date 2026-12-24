@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
-
+from app.llm import QuotaExceeded
 import yaml
 from app.judge import judge
 from app.attacker import generate
@@ -66,6 +66,8 @@ def qualify(folder: Path, llm, seed: int | None = None, judge_llm=None, bus=None
     for s in scenarios:
         bus.step("Runner")
         trace = run_external(str(folder), s, llm)
+        if trace.error and "429" in trace.error:
+            raise QuotaExceeded("AI quota reached")
         if trace.error and trace.error.startswith(
                 ("HTTPStatusError", "Connect", "ReadTimeout")):
             raise RuntimeError(f"LLM service unavailable: {trace.error}")

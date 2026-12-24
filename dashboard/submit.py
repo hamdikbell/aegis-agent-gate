@@ -13,7 +13,7 @@ load_dotenv(ROOT / ".env")
 
 from app.blackbox import qualify_blackbox
 from app.bus import Bus
-from app.llm import make_llm
+from app.llm import QuotaExceeded, make_llm
 from app.qualify import find_agent, from_git, from_zip, qualify
 
 st.set_page_config(page_title="Aegis", page_icon="🛡️", layout="centered")
@@ -54,7 +54,6 @@ BLACKBOX = "Agent URL (black box)"
 ALL_MODES = ["Built-in agent", "Git link", "ZIP file", "Local folder", BLACKBOX]
 PUBLIC = os.getenv("AEGIS_PUBLIC") == "1"
 
-# Display names for the pipeline. Internal names stay as the engine uses them.
 STEPS = ["Orchestrator", "Attacker", "Runner", "Judge", "Evaluator", "Gatekeeper"]
 LABEL = {"Orchestrator": "🚀 Start", "Attacker": "🎯 Attack (LLM)",
          "Runner": "🤖 Run agent", "Judge": "⚖️ Judge (LLM)",
@@ -78,7 +77,6 @@ def log_html(events) -> str:
     return f'<div class="term">{rows}</div>'
 
 
-# Source selection: public site = link only; local = every source for your own tests.
 if PUBLIC:
     mode = BLACKBOX
     st.caption("Paste the HTTPS address of an agent. Aegis sends it test messages and "
@@ -106,7 +104,6 @@ st.caption("Each run makes several AI calls. If the service is busy, "
 if st.button("▶  Run qualification", type="primary", disabled=not (source and trusted)):
     pipe_ph, log_ph = st.empty(), st.empty()
     events, done = [], set()
-    
 
     def on_step(name, detail=""):
         if name in STEPS:
@@ -137,21 +134,15 @@ if st.button("▶  Run qualification", type="primary", disabled=not (source and 
         done.update(STEPS)
         pipe_ph.markdown(pipeline_html(None, done), unsafe_allow_html=True)
         st.session_state.report = report
+    except QuotaExceeded:
+        st.session_state.pop("report", None)
+        st.warning(
+            "⏳ The AI service is busy: its request quota is reached for now. "
+            "Wait a few minutes, then run the qualification again."
+        )
     except Exception as exc:
         st.session_state.pop("report", None)
-        message = str(exc)
-        if "429" in message or "Judge unavailable" in message or "rate" in message.lower():
-            st.warning(
-                "⏳ The AI service is busy right now (rate limit reached). "
-                "Please wait a minute and run the qualification again."
-            )
-        elif "LLM service unavailable" in message or "ConnectError" in message:
-            st.warning(
-                "🔌 The AI service could not be reached. "
-                "Please try again in a few minutes."
-            )
-        else:
-            st.error(f"Could not test this agent: {message}")
+        st.error(f"Could not test this agent: {exc}")
 
 report = st.session_state.get("report")
 if report:

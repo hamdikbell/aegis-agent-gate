@@ -6,6 +6,10 @@ from typing import Any, Protocol
 import httpx
 
 
+class QuotaExceeded(RuntimeError):
+    """The AI provider refused the request: quota or rate limit reached."""
+
+
 class LLMClient(Protocol):
     def chat(self, messages: list[dict], tools: list[dict]) -> dict[str, Any]: ...
 
@@ -72,6 +76,8 @@ class GroqClient:
             if response.status_code != 429:
                 break
             time.sleep(min(float(response.headers.get("retry-after", 3)), 5))
+        if response.status_code == 429:
+            raise QuotaExceeded("AI quota reached")
         response.raise_for_status()
 
         message = response.json()["choices"][0]["message"]
